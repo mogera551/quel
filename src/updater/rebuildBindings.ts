@@ -23,6 +23,14 @@ export function rebuildBindings(
       const compareKey = binding.stateProperty.name + ".";
       const isFullBuild = updatedKeys.some(key => key.startsWith(compareKey));
       const namedLoopIndexes = createNamedLoopIndexesFromAccessor(propertyAccessor);
+      // if の条件がループ変数を参照しなくても、子要素の再構築には各行のインデックスが必要
+      let context = binding.parentContentBindings.currentLoopContext;
+      while (context) {
+        if (!namedLoopIndexes.has(context.patternName)) {
+          namedLoopIndexes.set(context.patternName, context.serialLoopIndexes);
+        }
+        context = context.parentLoopContext;
+      }
       updater.setFullRebuild(isFullBuild, () => {
         updater.namedLoopIndexesStack.setNamedLoopIndexes(namedLoopIndexes, () => {
           binding.rebuild();

@@ -109,9 +109,9 @@ class Binding implements IBinding {
 
   appendChildContentBindings(contentBindings: IContentBindings): void {
     if (!this.expandable) utils.raise("Binding.appendChild: not expandable");
+    const lastChildContentBindings = this.childrenContentBindings.at(-1);
     this.childrenContentBindings.push(contentBindings);
     // DOM
-    const lastChildContentBindings = this.childrenContentBindings[this.childrenContentBindings.length - 1];
     const parentNode = this.nodeProperty.node.parentNode;
     const beforeNode = lastChildContentBindings?.lastChildNode ?? this.nodeProperty.node;
     parentNode?.insertBefore(contentBindings.fragment, beforeNode.nextSibling ?? null);

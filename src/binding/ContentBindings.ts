@@ -64,16 +64,19 @@ class ContentBindings implements IContentBindings {
     return this.#childNodes;
   }
 
+  // 直下の if や loop が展開したノードは、テンプレートの childNodes に含まれない
+  #childrenAt(node: Node | undefined): IContentBindings[] | undefined {
+    if (!(node instanceof Comment)) return;
+    return this.childBindings.find(binding => binding.nodeProperty.node === node && binding.expandable)?.childrenContentBindings;
+  }
+
   get lastChildNode(): Node | undefined {
-    return this.childNodes[this.childNodes.length - 1];
+    const node = this.childNodes.at(-1);
+    return this.#childrenAt(node)?.at(-1)?.lastChildNode ?? node;
   }
 
   get currentLoopContext(): ILoopContext | undefined {
-    if (typeof this.#loopContext === "undefined") {
-      return this.parentContentBindings?.loopContext;
-    } else {
-      return this.#loopContext;
-    }
+    return this.#loopContext ?? this.parentContentBindings?.currentLoopContext;
   }
 
   get parentContentBindings(): IContentBindings | undefined {
@@ -145,7 +148,13 @@ class ContentBindings implements IContentBindings {
   }
 
   removeChildNodes():void {
-    this.fragment.append.apply(this.fragment, this.childNodes);
+    for (const node of this.childNodes) {
+      this.fragment.appendChild(node);
+      for (const child of this.#childrenAt(node) ?? []) {
+        child.removeChildNodes();
+        this.fragment.appendChild(child.fragment);
+      }
+    }
   }
 
   /**

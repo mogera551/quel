@@ -1540,6 +1540,14 @@ function rebuildBindings(updater, quelBindingSummary, updatedStatePropertyAccess
             const compareKey = binding.stateProperty.name + ".";
             const isFullBuild = updatedKeys.some(key => key.startsWith(compareKey));
             const namedLoopIndexes = createNamedLoopIndexesFromAccessor(propertyAccessor);
+            // if の条件がループ変数を参照しなくても、子要素の再構築には各行のインデックスが必要
+            let context = binding.parentContentBindings.currentLoopContext;
+            while (context) {
+                if (!namedLoopIndexes.has(context.patternName)) {
+                    namedLoopIndexes.set(context.patternName, context.serialLoopIndexes);
+                }
+                context = context.parentLoopContext;
+            }
             updater.setFullRebuild(isFullBuild, () => {
                 updater.namedLoopIndexesStack.setNamedLoopIndexes(namedLoopIndexes, () => {
                     binding.rebuild();
@@ -3462,9 +3470,9 @@ class Binding {
     appendChildContentBindings(contentBindings) {
         if (!this.expandable)
             utils.raise("Binding.appendChild: not expandable");
+        const lastChildContentBindings = this.childrenContentBindings.at(-1);
         this.childrenContentBindings.push(contentBindings);
         // DOM
-        const lastChildContentBindings = this.childrenContentBindings[this.childrenContentBindings.length - 1];
         const parentNode = this.nodeProperty.node.parentNode;
         const beforeNode = lastChildContentBindings?.lastChildNode ?? this.nodeProperty.node;
         parentNode?.insertBefore(contentBindings.fragment, beforeNode.nextSibling ?? null);
@@ -4001,16 +4009,18 @@ class ContentBindings {
         }
         return this.#childNodes;
     }
+    // 直下の if や loop が展開したノードは、テンプレートの childNodes に含まれない
+    #childrenAt(node) {
+        if (!(node instanceof Comment))
+            return;
+        return this.childBindings.find(binding => binding.nodeProperty.node === node && binding.expandable)?.childrenContentBindings;
+    }
     get lastChildNode() {
-        return this.childNodes[this.childNodes.length - 1];
+        const node = this.childNodes.at(-1);
+        return this.#childrenAt(node)?.at(-1)?.lastChildNode ?? node;
     }
     get currentLoopContext() {
-        if (typeof this.#loopContext === "undefined") {
-            return this.parentContentBindings?.loopContext;
-        }
-        else {
-            return this.#loopContext;
-        }
+        return this.#loopContext ?? this.parentContentBindings?.currentLoopContext;
     }
     get parentContentBindings() {
         return this.parentBinding?.parentContentBindings;
@@ -4068,7 +4078,13 @@ class ContentBindings {
         }
     }
     removeChildNodes() {
-        this.fragment.append.apply(this.fragment, this.childNodes);
+        for (const node of this.childNodes) {
+            this.fragment.appendChild(node);
+            for (const child of this.#childrenAt(node) ?? []) {
+                child.removeChildNodes();
+                this.fragment.appendChild(child.fragment);
+            }
+        }
     }
     /**
      * register bindings to summary
